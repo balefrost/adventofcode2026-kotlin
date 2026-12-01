@@ -127,9 +127,15 @@ fun <T> sortPartiallyOrdered(items: Iterable<T>, getDeps: (T) -> Iterable<T>): I
                     val firstDep = deps.first()
                     if (!onStack.add(firstDep)) {
                         val cycleItems =
-                            listOf(firstDep) + stack.asReversed().map { it[0] }.takeWhile { it != firstDep } + listOf(
-                                firstDep
-                            )
+                            buildList {
+                                addAll(listOf(firstDep))
+                                addAll(stack.asReversed().map { it[0] }.takeWhile { it != firstDep })
+                                addAll(
+                                    listOf(
+                                        firstDep
+                                    )
+                                )
+                            }
                         throw IllegalArgumentException(
                             "Dependency cycle ${
                                 cycleItems.asReversed().joinToString(" -> ")
@@ -365,7 +371,7 @@ class MutableGrid2DImpl(data: Iterable<Iterable<Char>>, val oobChar: Char?) : Mu
     override fun get(pos: XY): Char {
         return when {
             pos in this -> data[pos.y][pos.x]
-            oobChar != null -> return oobChar
+            oobChar != null -> oobChar
             else -> throw IndexOutOfBoundsException("$pos outside $dims")
         }
     }
