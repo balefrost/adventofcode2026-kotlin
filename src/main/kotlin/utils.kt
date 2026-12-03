@@ -364,16 +364,24 @@ class MutableGrid2DImpl(data: Iterable<Iterable<Char>>, val oobChar: Char?) : Mu
         this.dims = WH(this.data[0].size, this.data.size)
     }
 
+    override fun contains(x: Int, y: Int): Boolean {
+        return x in 0..<dims.w && y in 0..<dims.h
+    }
+
     override fun contains(pos: XY): Boolean {
-        return pos.x in 0..<dims.w && pos.y in 0..<dims.h
+        return contains(pos.x, pos.y)
+    }
+
+    override fun get(x: Int, y: Int): Char {
+        return when {
+            contains(x, y) -> data[y][x]
+            oobChar != null -> oobChar
+            else -> throw IndexOutOfBoundsException("${XY(x, y)} outside $dims")
+        }
     }
 
     override fun get(pos: XY): Char {
-        return when {
-            pos in this -> data[pos.y][pos.x]
-            oobChar != null -> oobChar
-            else -> throw IndexOutOfBoundsException("$pos outside $dims")
-        }
+        return get(pos.x, pos.y)
     }
 
     override val positions: Sequence<XY>
@@ -405,8 +413,10 @@ class MutableGrid2DImpl(data: Iterable<Iterable<Char>>, val oobChar: Char?) : Mu
 }
 
 interface Grid2D {
+    fun contains(x: Int, y: Int): Boolean
     operator fun contains(pos: XY): Boolean
 
+    operator fun get(x: Int, y: Int): Char
     operator fun get(pos: XY): Char
 
     val dims: WH
@@ -422,9 +432,13 @@ interface MutableGrid2D : Grid2D {
     operator fun set(pos: XY, value: Char)
 }
 
-fun makeMutableGridFromLines(lines: List<String>, oobChar: Char? = null): MutableGrid2D {
+fun mutableGridFromLines(lines: List<String>, oobChar: Char? = null): MutableGrid2D {
     check(lines.isNotEmpty() && lines.all { it.length == lines[0].length })
     return MutableGrid2DImpl(lines.map { it.toList() }, oobChar)
+}
+
+fun gridFromLines(lines: List<String>, oobChar: Char? = null): Grid2D {
+    return mutableGridFromLines(lines, oobChar)
 }
 
 fun makeMutableGrid(w: Int, h: Int, backgroundChar: Char, oobChar: Char? = null): MutableGrid2DImpl {
