@@ -76,7 +76,7 @@ fun <T> reorient(grid: Grid2D<T>, pins: Map<T, XY>): Pair<Grid2D<T>, XY>? {
     val firstPin = pinsList.first()
     val restPins = pinsList.drop(1)
 
-    val possibleOrientations = listOf<(Grid2D<T>)->Grid2D<T>>(
+    val possibleOrientations = listOf<(Grid2D<T>) -> Grid2D<T>>(
         { g -> g },
         { g -> g.rotateRight() },
         { g -> g.rotateRight().rotateRight() },
@@ -103,18 +103,56 @@ fun <T> reorient(grid: Grid2D<T>, pins: Map<T, XY>): Pair<Grid2D<T>, XY>? {
     return null
 }
 
-object Day06Part02 {
+object Day06Part02GridTransforms {
     @JvmStatic
     fun main(args: Array<String>) {
         val inputLines = readInputLines("inputs/day06.txt")
         val input = parseInput(inputLines)
         val grid = generateGrid(input)
-        val (reoriented, offset) = checkNotNull(reorient(grid, mapOf(
-            1 to XY(47, 30),
-            2 to XY(29, 59),
-            3 to XY(56, 35))))
+        val (reoriented, offset) = checkNotNull(
+            reorient(
+                grid, mapOf(
+                    1 to XY(47, 30),
+                    2 to XY(29, 59),
+                    3 to XY(56, 35)
+                )
+            )
+        )
 
         val result = reoriented.indexesOf(2026).single() + offset
+        println("${result.x},${result.y}")
+    }
+}
+
+object Day06Part02Trilateration {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val inputLines = readInputLines("inputs/day06.txt")
+        val input = parseInput(inputLines)
+        val grid = generateGrid(input)
+        val targetPosInRawGrid = grid.indexesOf(2026).single()
+        println("target: $targetPosInRawGrid")
+        val pins = mapOf(
+            1 to XY(47, 30),
+            2 to XY(29, 59),
+            3 to XY(56, 35)
+        )
+        val possibles = pins.mapValues { (v, posInOrientedGrid) ->
+            val posInRawGrid = grid.indexesOf(v).single()
+            val delta = posInRawGrid - targetPosInRawGrid
+            val mirroredDelta = XY(-delta.x, delta.y)
+            listOf(
+                delta,
+                delta.turnRight(),
+                delta.turnRight().turnRight(),
+                delta.turnLeft(),
+                mirroredDelta,
+                mirroredDelta.turnRight(),
+                mirroredDelta.turnRight().turnRight(),
+                mirroredDelta.turnLeft(),
+            ).map { posInOrientedGrid + it }.toSet()
+        }
+        val result = possibles.values.reduce { a, b -> a intersect b }.single()
         println("${result.x},${result.y}")
     }
 }
