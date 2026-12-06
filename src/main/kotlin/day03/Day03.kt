@@ -9,7 +9,7 @@ data class Polygon(val ps: List<XY>) {
     constructor(vararg ps: XY) : this(ps.toList())
 }
 
-fun alignedSquares(grid: Grid2D): Sequence<Polygon> = sequence {
+fun alignedSquares(grid: Grid2D<Char>): Sequence<Polygon> = sequence {
     for (p1 in grid.positions) {
         if (grid[p1] != '#') {
             continue
@@ -33,7 +33,7 @@ fun alignedSquares(grid: Grid2D): Sequence<Polygon> = sequence {
     }
 }
 
-fun allSquares(grid: Grid2D): Sequence<Polygon> = sequence {
+fun allSquares(grid: Grid2D<Char>): Sequence<Polygon> = sequence {
     for (p1 in grid.positions) {
         if (grid[p1] != '#') {
             continue

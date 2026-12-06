@@ -1,6 +1,7 @@
 package org.balefrost.aoc2025
 
 import java.io.InputStreamReader
+import java.util.PriorityQueue
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.createCoroutine
@@ -268,27 +269,29 @@ data class XY(val x: Int, val y: Int) : EightWay<XY> {
     override val w: XY get() = this@XY + XY(-1, 0)
     override val nw: XY get() = this@XY + XY(-1, -1)
 
-    val adjacent4Way: Iterable<XY> get() = object : Iterable<XY> {
-        override fun iterator(): Iterator<XY> = iterator {
-            yield(n)
-            yield(e)
-            yield(s)
-            yield(w)
+    val adjacent4Way: Iterable<XY>
+        get() = object : Iterable<XY> {
+            override fun iterator(): Iterator<XY> = iterator {
+                yield(n)
+                yield(e)
+                yield(s)
+                yield(w)
+            }
         }
-    }
 
-    val adjacent8Way: Iterable<XY> get() = object : Iterable<XY> {
-        override fun iterator(): Iterator<XY> = iterator {
-            yield(n)
-            yield(ne)
-            yield(e)
-            yield(se)
-            yield(s)
-            yield(sw)
-            yield(w)
-            yield(nw)
+    val adjacent8Way: Iterable<XY>
+        get() = object : Iterable<XY> {
+            override fun iterator(): Iterator<XY> = iterator {
+                yield(n)
+                yield(ne)
+                yield(e)
+                yield(se)
+                yield(s)
+                yield(sw)
+                yield(w)
+                yield(nw)
+            }
         }
-    }
 
     fun allWithinDistance(distance: Int): Sequence<XY> {
         return sequence {
@@ -303,6 +306,10 @@ data class XY(val x: Int, val y: Int) : EightWay<XY> {
 
     fun manhattanDistanceTo(other: XY): Int {
         return abs(x - other.x) + abs(y - other.y)
+    }
+
+    companion object {
+        val ZERO: XY = XY(0, 0)
     }
 }
 
@@ -342,7 +349,7 @@ data class Rect2D(val topLeft: XY, val wh: XY) {
 }
 
 /**
- * Left-handed XY cartesian point
+ * Right-handed XY cartesian point
  */
 data class LongXY(val x: Long, val y: Long) {
     operator fun minus(other: LongXY) = LongXY(x - other.x, y - other.y)
@@ -355,94 +362,207 @@ data class LongXY(val x: Long, val y: Long) {
 
 data class WH(val w: Int, val h: Int)
 
-class MutableGrid2DImpl(data: Iterable<Iterable<Char>>, val oobChar: Char?) : MutableGrid2D {
-    private val data: List<MutableList<Char>> = data.map { it.toMutableList() }
-    override val dims: WH
+private class MutableGrid2DImpl<T>(
+    data: Iterable<Iterable<T>>,
+    val oobItem: T?,
+    // effectively, the grid is mirrored before it is rotated. In practice, this means that incoming coordinates are
+    // rotated before being mirrored, before being used to index into the underlying data.
+    val mirrorX: Boolean,
+    val rotation: Rotation
+) : MutableGrid2D<T> {
+    enum class Rotation(private val index: Int) {
+        Deg0(0),
+        Deg90(1),
+        Deg180(2),
+        Deg270(3);
 
-    init {
-        check(this.data.isNotEmpty() && this.data.all { it.size == this.data[0].size })
-        this.dims = WH(this.data[0].size, this.data.size)
+        val nextRight: Rotation get() = entries[index + 1 % 4]
+        val nextLeft: Rotation get() = entries[index + 3 % 4]
     }
 
+    private val rawData: List<MutableList<T>> = data.map { it.toMutableList() }
+    private val rawDims: WH
+
+    init {
+        check(this.rawData.isNotEmpty() && this.rawData.all { it.size == this.rawData[0].size })
+        this.rawDims = WH(this.rawData[0].size, this.rawData.size)
+    }
+
+    private fun externalToInternal(pos: XY): XY {
+        var intPos = pos
+        intPos = when (rotation) {
+            Rotation.Deg0 -> intPos
+            Rotation.Deg90 -> XY(pos.y, rawDims.h - 1 - pos.x)
+            Rotation.Deg180 -> XY(rawDims.w - 1 - pos.x, rawDims.h - 1 - pos.y)
+            Rotation.Deg270 -> XY(rawDims.w - 1 - pos.y, pos.x)
+        }
+        if (mirrorX) {
+            intPos = XY(rawDims.w - 1 - intPos.x, intPos.y)
+        }
+        return intPos
+    }
+
+    override val xIndices: IntRange get() = 0..<dims.w
+    override val yIndices: IntRange get() = 0..<dims.h
+
+    override val dims: WH
+        get() {
+            return when (rotation) {
+                Rotation.Deg0, Rotation.Deg180 -> rawDims
+                Rotation.Deg90, Rotation.Deg270 -> WH(rawDims.h, rawDims.w)
+            }
+        }
+
     override fun contains(x: Int, y: Int): Boolean {
-        return x in 0..<dims.w && y in 0..<dims.h
+        return contains(XY(x, y))
     }
 
     override fun contains(pos: XY): Boolean {
-        return contains(pos.x, pos.y)
+        val intPos = externalToInternal(pos)
+        return internalContains(intPos)
     }
 
-    override fun get(x: Int, y: Int): Char {
+    private fun internalContains(pos: XY): Boolean {
+        return pos.x in 0..<dims.w && pos.y in 0..<dims.h
+    }
+
+    override fun get(x: Int, y: Int): T {
+        return get(XY(x, y))
+    }
+
+    override fun get(pos: XY): T {
+        val intPos = externalToInternal(pos)
         return when {
-            contains(x, y) -> data[y][x]
-            oobChar != null -> oobChar
-            else -> throw IndexOutOfBoundsException("${XY(x, y)} outside $dims")
+            internalContains(intPos) -> rawData[intPos.y][intPos.x]
+            oobItem != null -> oobItem
+            else -> throw IndexOutOfBoundsException("$pos outside $dims (internal $intPos outside $rawDims")
         }
-    }
-
-    override fun get(pos: XY): Char {
-        return get(pos.x, pos.y)
     }
 
     override val positions: Sequence<XY>
         get() = sequence {
-            for (y in 0..<dims.h) {
-                for (x in 0..<dims.w) {
+            for (y in yIndices) {
+                for (x in xIndices) {
                     yield(XY(x, y))
                 }
             }
         }
 
-    override fun toMutableGrid2D(): MutableGrid2D {
-        return MutableGrid2DImpl(data, oobChar)
+    override fun toMutableGrid2D(): MutableGrid2D<T> {
+        return MutableGrid2DImpl(rawData.map { it.map { it } }, oobItem, mirrorX, rotation)
     }
 
-    override fun set(pos: XY, value: Char) {
-        data[pos.y][pos.x] = value
+    override fun set(pos: XY, value: T) {
+        val intPos = externalToInternal(pos)
+        rawData[intPos.y][intPos.x] = value
     }
 
-    override fun indexesOf(ch: Char): Sequence<XY> {
+    override fun indexesOf(ch: T): Sequence<XY> {
         return positions.filter { get(it) == ch }
     }
 
-    override fun toString(): String {
-        return " " + (0..<dims.w).joinToString("") { (it % 10).toString() } + "\n" +
-                data.withIndex()
-                    .joinToString("\n") { (index, chars) -> (index % 10).toString() + chars.joinToString("") }
+    override fun toSpaceSeparatedGrid(): String {
+        val formatted = yIndices.map { y ->
+            xIndices.map { x ->
+                get(x, y).toString()
+            }
+        }
+        val widest = formatted.asSequence().flatMap { it }.maxOfOrNull { it.length } ?: 0
+        return buildString {
+            for ((rowIndex, row) in formatted.withIndex()) {
+                if (rowIndex != 0) {
+                    append('\n')
+                }
+                for ((colIndex, value) in row.withIndex()) {
+                    if (colIndex != 0) {
+                        append(' ')
+                    }
+                    append(value.padStart(widest, ' '))
+                }
+            }
+        }
+    }
+
+    override fun rotateRight(): MutableGrid2D<T> {
+        return MutableGrid2DImpl(rawData, oobItem, mirrorX, rotation.nextRight)
+    }
+
+    override fun rotateLeft(): MutableGrid2D<T> {
+        return MutableGrid2DImpl(rawData, oobItem, mirrorX, rotation.nextLeft)
+    }
+
+    override fun mirrorX(): MutableGrid2D<T> {
+        return MutableGrid2DImpl(
+            rawData,
+            oobItem,
+            mirrorX = !mirrorX,
+            rotation = when (rotation) {
+                Rotation.Deg90 -> Rotation.Deg270
+                Rotation.Deg270 -> Rotation.Deg90
+                else -> rotation
+            }
+        )
     }
 }
 
-interface Grid2D {
+interface Grid2D<T> {
     fun contains(x: Int, y: Int): Boolean
     operator fun contains(pos: XY): Boolean
 
-    operator fun get(x: Int, y: Int): Char
-    operator fun get(pos: XY): Char
+    operator fun get(x: Int, y: Int): T
+    operator fun get(pos: XY): T
 
     val dims: WH
 
     val positions: Sequence<XY>
 
-    fun toMutableGrid2D(): MutableGrid2D
+    fun toMutableGrid2D(): MutableGrid2D<T>
 
-    fun indexesOf(ch: Char): Sequence<XY>
+    fun indexesOf(ch: T): Sequence<XY>
+
+    fun toSpaceSeparatedGrid(): String
+
+    fun rotateRight(): Grid2D<T>
+    fun rotateLeft(): Grid2D<T>
+    fun mirrorX(): Grid2D<T>
+
+    val xIndices: IntRange
+    val yIndices: IntRange
 }
 
-interface MutableGrid2D : Grid2D {
-    operator fun set(pos: XY, value: Char)
+interface MutableGrid2D<T> : Grid2D<T> {
+    operator fun set(pos: XY, value: T)
+
+    override fun rotateRight(): MutableGrid2D<T>
+    override fun rotateLeft(): MutableGrid2D<T>
+    override fun mirrorX(): MutableGrid2D<T>
 }
 
-fun mutableGridFromLines(lines: List<String>, oobChar: Char? = null): MutableGrid2D {
+fun mutableGridFromLines(lines: List<String>, oobChar: Char? = null): MutableGrid2D<Char> {
     check(lines.isNotEmpty() && lines.all { it.length == lines[0].length })
-    return MutableGrid2DImpl(lines.map { it.toList() }, oobChar)
+    return MutableGrid2DImpl(lines.map { it.toList() }, oobChar, false, MutableGrid2DImpl.Rotation.Deg0)
 }
 
-fun gridFromLines(lines: List<String>, oobChar: Char? = null): Grid2D {
+fun gridFromLines(lines: List<String>, oobChar: Char? = null): Grid2D<Char> {
     return mutableGridFromLines(lines, oobChar)
 }
 
-fun makeMutableGrid(w: Int, h: Int, backgroundChar: Char, oobChar: Char? = null): MutableGrid2DImpl {
-    return MutableGrid2DImpl((0..<h).map { (0..<w).map { backgroundChar } }, oobChar)
+fun <T> mutableGridFromRows(rows: List<List<T>>, oobItem: T? = null): Grid2D<T> {
+    check(rows.isNotEmpty() && rows.all { it.size == rows[0].size })
+    return MutableGrid2DImpl(rows.map { it.toList() }, oobItem, false, MutableGrid2DImpl.Rotation.Deg0)
+}
+
+fun <T> gridFromRows(rows: List<List<T>>, oobItem: T? = null): Grid2D<T> {
+    return mutableGridFromRows(rows, oobItem)
+}
+
+fun makeMutableGrid(w: Int, h: Int, backgroundChar: Char, oobChar: Char? = null): MutableGrid2D<Char> {
+    return MutableGrid2DImpl(
+        (0..<h).map { (0..<w).map { backgroundChar } },
+        oobChar,
+        false,
+        MutableGrid2DImpl.Rotation.Deg0
+    )
 }
 
 val <T> List<T>.permutations: Sequence<List<T>>
@@ -460,3 +580,21 @@ val <T> List<T>.permutations: Sequence<List<T>>
             }
         }
     }
+
+fun <K> dijkstra(init: K, nexts: (K) -> Sequence<Pair<K, Long>>): Map<K, Long> {
+    data class Element(val k: K, val c: Long)
+
+    val queue = PriorityQueue<Element>(compareBy<Element> { it.c })
+    queue.add(Element(init, 0))
+    val result = mutableMapOf<K, Long>()
+    while (!queue.isEmpty()) {
+        val head = queue.remove()
+        if (result.putIfAbsent(head.k, head.c) != null) {
+            continue
+        }
+        result[head.k] = head.c
+        val nextItems = nexts(head.k).filter { it.first !in result }.map { Element(it.first, it.second + head.c) }
+        queue.addAll(nextItems)
+    }
+    return result
+}
