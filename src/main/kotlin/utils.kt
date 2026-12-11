@@ -1,6 +1,7 @@
 package org.balefrost.aoc2025
 
 import java.io.InputStreamReader
+import java.util.Objects
 import java.util.PriorityQueue
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -598,3 +599,147 @@ fun <K> dijkstra(init: K, nexts: (K) -> Sequence<Pair<K, Long>>): Map<K, Long> {
     }
     return result
 }
+
+class LongRangeSet(private val ranges: List<LongRange>) {
+
+    init {
+        for (range in ranges) {
+            check(!range.isEmpty())
+        }
+        for (i in (0..ranges.lastIndex - 1)) {
+            check(ranges[i].last + 1 < ranges[i + 1].first) { "ranges ${ranges[i]} and ${ranges[i + 1]} needed to be separated by one, but were not"}
+        }
+    }
+
+    constructor(value: Long) : this(listOf(value..value))
+
+    companion object {
+        val EMPTY = LongRangeSet(emptyList())
+        fun fromRanges(vararg ranges: LongRange): LongRangeSet {
+            return fromRanges(ranges.asList())
+        }
+        fun fromRanges(ranges: List<LongRange>): LongRangeSet {
+            val sortedInRanges = ranges.sortedBy { it.first }
+            if (sortedInRanges.isEmpty()) {
+                return EMPTY
+            }
+
+            val outRanges = mutableListOf(sortedInRanges[0])
+            for (i in (1..sortedInRanges.lastIndex)) {
+                val range = sortedInRanges[i]
+                val lastOutRange = outRanges.last()
+                if (range.first > lastOutRange.last + 1) {
+                    // a gap of at least one between ranges; append
+                    outRanges += range
+                } else {
+                    // no gap, meaning either adjacent or overlapping (because pre-sorted); merge
+                    outRanges[outRanges.lastIndex] =
+                        LongRange(
+                            lastOutRange.first,
+                            max(lastOutRange.last, range.last)
+                        )
+                }
+            }
+            return LongRangeSet(outRanges)
+        }
+
+        private fun fromSortedRanges(ranges: List<LongRange>): LongRangeSet {
+            if (ranges.isEmpty()) {
+                return EMPTY
+            }
+            return LongRangeSet(ranges)
+        }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (other !is LongRangeSet) {
+            return false
+        }
+        return ranges == other.ranges
+    }
+
+    override fun hashCode(): Int {
+        return Objects.hash(ranges)
+    }
+
+    override fun toString(): String {
+        return ranges.joinToString(" ")
+    }
+
+    val size: Long = ranges.fold(0L) { acc, range -> acc + (range.last - range.first + 1) }
+
+    fun shift(value: Long): LongRangeSet {
+        return LongRangeSet(ranges.map { r ->
+            LongRange(r.first + value, r.last + value)
+        })
+    }
+
+    fun negate(): LongRangeSet {
+        return LongRangeSet(ranges.asReversed().map { r ->
+            LongRange(-r.last, -r.first)
+        })
+    }
+
+    infix fun union(other: LongRangeSet): LongRangeSet {
+        return fromRanges(ranges + other.ranges)
+    }
+
+    fun filterGreater(threshold: Long): LongRangeSet = filterGreaterImpl(threshold, false)
+    fun filterGreaterOrEqual(threshold: Long): LongRangeSet = filterGreaterImpl(threshold, true)
+    fun filterLess(threshold: Long): LongRangeSet = filterLessImpl(threshold, false)
+    fun filterLessOrEqual(threshold: Long): LongRangeSet = filterLessImpl(threshold, true)
+
+    private fun findThreshold(threshold: Long): Int {
+        return ranges.binarySearch { range ->
+            when {
+                range.first > threshold -> 1
+                range.last < threshold -> -1
+                else -> 0
+            }
+        }
+    }
+
+    private fun filterGreaterImpl(threshold: Long, includeThreshold: Boolean): LongRangeSet {
+        val rangeIndexContainingThreshold = findThreshold(threshold)
+
+        if (rangeIndexContainingThreshold < 0) {
+            // threshold is between ranges; we can cleanly split
+            val indexOfUpper = rangeIndexContainingThreshold.inv()
+            return fromSortedRanges(ranges.subList(indexOfUpper, ranges.size))
+        }
+
+        // threshold is part of a range; we need to split that containing range
+        val containingRange = ranges[rangeIndexContainingThreshold]
+
+        val initialRange = LongRange(if (includeThreshold) threshold else threshold + 1, containingRange.last)
+        val outRanges = mutableListOf<LongRange>()
+        if (!initialRange.isEmpty()) {
+            outRanges += initialRange
+        }
+        outRanges.addAll(ranges.subList(rangeIndexContainingThreshold + 1, ranges.size))
+
+        return fromSortedRanges(outRanges)
+    }
+
+    private fun filterLessImpl(threshold: Long, includeThreshold: Boolean): LongRangeSet {
+        val rangeIndexContainingThreshold = findThreshold(threshold)
+
+        if (rangeIndexContainingThreshold < 0) {
+            // threshold is between ranges; we can cleanly split
+            val indexOfUpper = rangeIndexContainingThreshold.inv()
+            return fromSortedRanges(ranges.subList(0, indexOfUpper))
+        }
+
+        // threshold is part of a range; we need to split that containing range
+        val containingRange = ranges[rangeIndexContainingThreshold]
+
+        val outRanges = ranges.subList(0, rangeIndexContainingThreshold).toMutableList()
+        val finalRange = LongRange(containingRange.first, if (includeThreshold) threshold else threshold - 1)
+        if (!finalRange.isEmpty()) {
+            outRanges += finalRange
+        }
+
+        return fromSortedRanges(outRanges)
+    }
+}
+
